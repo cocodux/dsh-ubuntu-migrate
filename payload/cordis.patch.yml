@@ -1,0 +1,75 @@
+# Linux(web profile) 用户补丁层 —— 从 Windows 便携版 profiles/desktop/cordis.patch.yml 迁移改写
+# 应用顺序：官方 bundle 层（dsh-base + dsh-web-app）→ 本文件 → --patch 覆盖层
+# 改动点相对 Windows 版：
+#   1. 去掉 ui-settings-account 的桌面引导步骤（step/version/usage 属桌面壳初始化）
+#   2. pythonPath 留空（Linux 上按需在界面里填 venv 里的 python）
+#   3. 增加 session-query-sqlite / workspace 等 web 端默认 id 不重复定义，仅保留自定义项
+- id: permission
+  name: "@deepseek-ai/dsh-permission-presets"
+  config:
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
+    defaultPreset: danger-full-access
+
+# 模型供应商：与 Windows 版同名同模型；key 走环境变量，也可在界面「设置 → 模型」里直接填
+# 想换网关只改 baseURL；想换变量名只改 apiKeyEnv
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      deepkey:
+        apiKeyEnv: DEEPKEY_API_KEY
+        api: openai-completions
+        baseURL: https://api.pojia.ai
+        models:
+          - id: deepseek-v4-pro
+            name: deepseek-v4-pro
+          - id: deepseek-v4.1-flash
+            name: deepseek-v4.1-flash
+        displayName: 官方key
+
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepkey
+    model: deepseek-v4.1-flash
+
+- id: ui-chat
+  name: "@deepseek-ai/dsh-client-ui-chat"
+  config:
+    transcriptView: standard
+    performanceUsage: detailed
+
+- id: ui-settings
+  name: "@deepseek-ai/dsh-client-ui-settings"
+  config:
+    enabled: true
+
+- id: plugin-market
+  name: "@deepseek-ai/dsh-plugin-market"
+  config:
+    indexes:
+      - https://kingcharleslzy-ai.github.io/dsh-purge/index.json
+
+- id: qwen-studio
+  name: dsh-qwen-studio
+  config:
+    connectionMode: remote
+    remoteBaseURL: http://127.0.0.1:19488/v1
+    remoteModel: qwen-image-2.1-int8
+    remoteApiKey: ""
+    pythonPath: ""
+
+- id: agent-preset-registry
+  name: "@deepseek-ai/dsh-agent-preset-registry"
+  config:
+    default: standard
+    selectedDefault: standard

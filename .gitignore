@@ -1,0 +1,27 @@
+# 构建产物
+*.tar.gz
+*.tgz
+dist/
+
+# 安装/运行产物（不要提交个人数据）
+dsh-home/
+dsh-runtimes/
+node_modules/
+.credentials.yaml
+.anonymous-user-id
+sessions/
+storages/
+attachments/
+
+# purge 备份与日志
+*.dshpurge.bak
+*.bak.*
+logs/
+*.log
+
+# 编辑器/系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

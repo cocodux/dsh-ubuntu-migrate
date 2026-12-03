@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# DSH 看门狗：端口没监听就拉起；flock 防并发，cron 每分钟跑一次
+# 环境变量：DSH_HOME / DSH_PREFIX / DSH_PORT / DSH_PUBLIC_URL / DSH_TRUSTED_HOST
+set -uo pipefail
+
+DSH_HOME="${DSH_HOME:-$HOME/dsh-home}"
+# 公网参数持久化（install.sh 或 nginx-dsh.sh 会写）
+[ -f "$DSH_HOME/.dsh-web-env" ] && . "$DSH_HOME/.dsh-web-env"
+DSH_PREFIX="${DSH_PREFIX:-$HOME/.local}"
+DSH_PORT="${DSH_PORT:-3080}"
+DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-}"
+DSH_TRUSTED_HOST="${DSH_TRUSTED_HOST:-}"
+LAUNCHER="${DSH_LAUNCHER:-$HOME/dsh-ubuntu-migrate/bin/dsh.sh}"
+
+export DSH_HOME
+export PATH="$DSH_PREFIX/node/bin:$DSH_PREFIX/bin:$PATH"
+
+exec 9>/tmp/dsh-watchdog.lock
+flock -n 9 || exit 0
+
+ss -ltn 2>/dev/null | grep -q "127.0.0.1:$DSH_PORT" && exit 0
+
+mkdir -p "$DSH_HOME/logs"
+if [ ! -f "$LAUNCHER" ]; then
+  echo "[watchdog] 找不到启动器 $LAUNCHER" >> "$DSH_HOME/logs/watchdog.log"
+  exit 1
+fi
+chmod +x "$LAUNCHER" 2>/dev/null || true
+
+args=(--no-open --host 127.0.0.1 --port "$DSH_PORT")
+[ -n "$DSH_PUBLIC_URL" ] && args+=(--public-url "$DSH_PUBLIC_URL")
+[ -n "$DSH_TRUSTED_HOST" ] && args+=(--trusted-host "$DSH_TRUSTED_HOST")
+
+cd "$HOME"
+# 可执行位丢失时用 bash 兜底，避免 setsid "Permission denied"
+if [ -x "$LAUNCHER" ]; then
+  nohup setsid "$LAUNCHER" "${args[@]}" >> "$DSH_HOME/logs/service.log" 2>&1 &
+else
+  nohup setsid bash "$LAUNCHER" "${args[@]}" >> "$DSH_HOME/logs/service.log" 2>&1 &
+fi
+echo "[watchdog $(date '+%F %T')] 拉起 dsh web (port $DSH_PORT)" >> "$DSH_HOME/logs/watchdog.log"

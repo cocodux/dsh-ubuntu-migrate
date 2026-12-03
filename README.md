@@ -1,0 +1,196 @@
+# DSH Ubuntu Migrate
+
+把 **DeepSeek Harness（DSH）Windows 便携版** 迁移到 **Ubuntu / Linux**，并且把
+[dsh-purge](https://github.com/kingcharleslzy-ai/dsh-purge) 的宿主补丁在新装实例上**重打**。
+
+> DSH 官方桌面版只发布 Windows / macOS 包（`package:mac-arm64` / `mac-x64` / `win-x64`），
+> Linux 上没有 Electron 桌面包。所以本项目的路线是：**官方 CLI + 浏览器 Web UI**，
+> `profile = web`。这也是 purge 1.7.26 声明支持的组合（`profiles: desktop, web`）。
+
+一句话：给你一个 `bash install.sh` 就能在 Ubuntu 上复刻便携版体验（配置、注入、预设、
+红队技能、purge 补丁、看门狗、可选公网反代）的迁移器。
+
+---
+
+## 它解决什么问题
+
+便携版里能直接用的东西，搬到 Linux 会撞三堵墙：
+
+| 墙 | 现象 | 本项目的处理 |
+|---|---|---|
+| 二进制不可用 | `.exe` / `*.dll` / `node-pty` 的 `win32-x64` 预编译 / 内置 Windows Python | 不搬程序本体，在 Linux 重装同版本 `@deepseek-ai/dsh`，只搬配置 |
+| 补丁不可搬 | 74 条 purge 补丁是打在 Windows 那份 `node_modules` 上的字节修改 | 在 Linux 新装实例上重新 `apply`，桌面专属项按预期 `skipped` |
+| 守护方式冲突 | purge 点「应用」会 `SIGTERM` 自己再 spawn 新进程 | **不用 systemd**，改 nohup + cron 看门狗（见下） |
+
+## 能力
+
+- **同版本重建**：DSH `0.2.2-rc.3` + purge `1.7.26`（版本对得上，补丁锚点才命中）
+- **零 GitHub 依赖**：三个插件打成本地 `.tgz`（purge / qwen-studio / yaml），离线也能装
+- **配置迁移**：`prompt-inject.md`、`cordis.patch.yml`（桌面条目改写成 web 语义）、
+  `.agent-presets`、红队技能库、qwen-studio 状态
+- **路径修正**：把 `C:\Users\<you>\.dsh\...` 残留改写成新的 `$DSH_HOME`
+- **进程自持守护**：`nohup setsid` + cron 看门狗，purge 自重启失败也能 1 分钟内自愈
+- **可选公网反代**：复用机器上已有的 nginx，按 `server_name` 挂 80，不干扰其它站点
+- **重启友好**：上游不可用时返回「正在重启」页（3 秒自动刷新），不再抛 502
+- **可回滚**：`scripts/uninstall.sh` 支持 revert 补丁、卸载、可选删数据
+
+---
+
+## 快速开始
+
+```bash
+# 0. 依赖
+sudo apt update
+sudo apt install -y curl tar git python3 python3-venv build-essential
+
+# 1. 解包
+tar -xzf dsh-ubuntu-migrate.tar.gz
+cd dsh-ubuntu-migrate
+
+# 2. 看计划（不改任何文件）
+bash install.sh --dry-run
+
+# 3. 正式装（缺 Node 时脚本自己下官方 Node 24 到 ~/.local/node）
+bash install.sh --install-node
+```
+
+装完：
+
+```bash
+~/dshctl.sh start      # 起服务（127.0.0.1:3080）
+~/dshctl.sh token      # 打印带 token 的首次访问地址
+~/dshctl.sh verify     # 15 项验收
+```
+
+模型 key 两种填法（任选）：
+
+1. 浏览器打开上面的 token 地址 → **设置 → 模型** → 填网关与 key（推荐）
+2. `nano ~/dsh-home/.env` 写 `DEEPKEY_API_KEY=...`，然后 `~/dshctl.sh restart`
+
+## 公网访问（可选）
+
+机器上已经有 nginx 占着 80 时：
+
+```bash
+sudo -E DSH_PUBLIC_HOST=<你的IP或域名> DSH_PORT=3080 bash scripts/nginx-dsh.sh
+~/dshctl.sh restart
+~/dshctl.sh token      # 首次访问地址；之后浏览器 cookie 直连根地址
+```
+
+脚本做的事：写 `map $http_upgrade $connection_upgrade`、建 `server_name=<host>` 的 vhost、
+配 `error_page 502/503/504 → web/restarting.html`、把公网参数持久化到
+`~/dsh-home/.dsh-web-env`。
+
+首次带 token 访问一次会拿到 **30 天有效**的 cookie（`HttpOnly; SameSite=Strict`，
+绑定该 authority），**服务重启后依然有效**，之后直接访问根地址即可。
+
+---
+
+## 为什么不用 systemd（重要）
+
+purge 面板点「应用」的流程是：
+
+```
+写补丁 → 起 helper 等端口空闲 → SIGTERM 老进程 → helper 自己 spawn 新进程
+```
+
+用 systemd 托管时：
+
+1. 老进程退出码是 `0/SUCCESS`；
+2. systemd 认为服务「正常结束」，`Restart=on-failure` 不重启；
+3. 同时 systemd **清理整个 cgroup**，把 purge 拉起的 helper 和新进程一起杀掉。
+
+结果就是：进程永久 inactive → nginx 一直 **502 Bad Gateway**。
+
+所以本项目用**进程自持**（和 Windows 便携版同模型）：
+
+```bash
+~/dshctl.sh start                       # nohup setsid 起后台
+* * * * * ~/dsh-watchdog.sh             # cron 每分钟：端口没监听就拉起，flock 防并发
+```
+
+实测点「应用」后约 **10–12 秒**自动恢复，期间 nginx 显示「正在重启」页。
+
+## 目录结构
+
+```
+install.sh              一键安装（9 段，支持 --dry-run / --install-node / --skip-plugins / --skip-daemon）
+bin/dsh.sh              启动器（等价便携版「启动 DSH.bat」）
+scripts/dshctl.sh       运维入口：status|start|stop|restart|logs|token|verify|watchdog
+scripts/watchdog.sh     看门狗（cron 每分钟）
+scripts/verify.sh       验收清单（15 项）
+scripts/fix-paths.sh    修 Windows 残留路径
+scripts/nginx-dsh.sh    可选公网反代 + 重启提示页 + 参数持久化
+scripts/uninstall.sh    回滚
+web/restarting.html     重启期间中转页（自动刷新）
+payload/cordis.patch.yml   profile 补丁层（web 语义）
+```
+
+`payload/` 里需要你放自己的内容（见 `payload/README.md`）：`prompt-inject.md`、`agent-presets/`、
+`redteam/`、`qwen-studio/`。完整的预配置包见 **Release** 里的 `.tar.gz`。
+
+## 安装流程（install.sh 九段）
+
+1. 基础依赖（curl / tar / git / python3）
+2. Node ≥ 24.9（缺失时按 `--install-node` 下载官方包到 `~/.local/node`，不需要 sudo）
+3. pnpm 11（`dsh plugin` 转发给它）
+4. `@deepseek-ai/dsh@0.2.2-rc.3` → `~/.local`
+5. 初始化 `web` profile（官方模板 `dsh-base` + `dsh-web-app`）并装三个本地 tgz
+6. 铺配置（注入 / 预设 / 红队 / qwen），写 profile 补丁层
+7. 路径修正 + 生成 `.env`（600）+ 持久化公网参数
+8. purge 重打补丁（逐条报告 applied / skipped / na）
+9. 守护（cron 看门狗）+ `--dump-config` 自检
+
+## 验收标准
+
+`~/dshctl.sh verify` 应全部 `[ok]`：
+
+```
+node v24.x · pnpm 11.x · dsh 0.2.2-rc.3 · CLI 入口
+prompt-inject.md · profile 补丁层 · 助手预设 · 红队技能数量 · .env 权限
+dsh-purge-community · dsh-qwen-studio · yaml
+dump-config 通过 · purge 在合成树内 · qwen-studio 在合成树内
+```
+
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `DSH_HOME` | `~/dsh-home` | 数据目录（不碰 `~/.dsh`） |
+| `DSH_PREFIX` | `~/.local` | npm 全局前缀；`dsh` 落在 `$DSH_PREFIX/bin/dsh` |
+| `DSH_VERSION` | `0.2.2-rc.3` | 与便携版一致；purge 声明 compatible |
+| `DSH_PROFILE` | `web` | Linux 上没有 Electron，不能用 `desktop` profile |
+| `DSH_PORT` | `3080` | 本地监听端口 |
+| `DSH_PUBLIC_URL` | 空 | 反代对外根地址，如 `http://1.2.3.4/` |
+| `DSH_TRUSTED_HOST` | 空 | 对外 authority，如 `1.2.3.4` |
+
+## 已知边界
+
+- **不迁移**：`app/`（Windows Electron）、`dsh-runtimes/`（Windows Python/Node）、
+  `node_modules/.pnpm`、`sessions/` `storages/` `attachments/`、`*.dshpurge.bak`
+- **桌面专属补丁按预期 skip**：pwsh 工具、`hide-console`、Windows ACL 沙箱、win asar handoff
+- **红队工具链**需另跑 `~/.dsh-home/redteam/setup.sh`；部分环境会卡在「收集配置」阶段，
+  可 kill 后手工补二进制，`--check` 会给出清单
+- **apt 陷阱**：一次装不存在的包名（如 `wpscan`）会让整条 apt 命令全部回滚
+
+更多见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+
+## 兼容性
+
+| 组件 | 版本 | 状态 |
+|---|---|---|
+| DSH | 0.2.2-rc.3 | 实测通过（Ubuntu 22.04 / Node 24.23） |
+| purge | 1.7.26 | `compatible`，65 条宿主补丁 applied |
+| qwen-studio | 3.1.3 | 随包安装，remote 模式 |
+| Ubuntu | 22.04 / 24.04 | 22.04 实测 |
+| Node | ≥ 24.9.0 | DSH 硬要求 |
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。第三方组件（DSH、purge、qwen-studio、yaml）遵循其各自许可。
+
+## 致谢
+
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+- [dsh-purge](https://github.com/kingcharleslzy-ai/dsh-purge)
+- [DSH-Spicy / qwen-studio](https://github.com/kingcharleslzy-ai/DSH-Spicy)
