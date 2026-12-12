@@ -11,7 +11,7 @@
 红队技能、purge 补丁、看门狗、可选公网反代）的迁移器；再给你一套
 `scripts/workspace.sh`，把工作区连同**会话记忆**一起搬到别的机器。
 
-当前版本 **v1.1.1** · [更新记录](CHANGELOG.md)
+当前版本 **v1.1.2** · [更新记录](CHANGELOG.md)
 
 ---
 
@@ -223,10 +223,11 @@ dump-config 通过 · purge 在合成树内 · qwen-studio 在合成树内
 
 ## 更新记录
 
-当前版本 **v1.1.1**（完整变更见 [CHANGELOG.md](CHANGELOG.md)，或 `git describe --tags --always`）。
+当前版本 **v1.1.2**（完整变更见 [CHANGELOG.md](CHANGELOG.md)，或 `git describe --tags --always`）。
 
 | 版本 | 日期 | 内容 |
 |---|---|---|
+| **1.1.2** | 2026-12-12 | `verify.sh` 开头报告迁移器版本（`git describe`），README/CHANGELOG 同步 |
 | **1.1.1** | 2026-12-12 | 隐私清理：`fix-paths.sh` 去掉硬编码用户名、按 `C:\Users\<任意用户>\.dsh` 模式识别；文档示例路径中性化 |
 | **1.1.0** | 2026-12-12 | 工作区导出 / 导入（会话记忆、工作区登记、附件、agent preset），`dshctl ws`，verify 增加工作区段 |
 | **1.0.0** | 2026-12-04 | 迁移器首版：九段安装、启动器、看门狗、公网反代、验收与回滚 |

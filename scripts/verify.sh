@@ -10,9 +10,17 @@ DSH_BIN="$DSH_PREFIX/bin/dsh"
 DSH_CLI="$DSH_PREFIX/lib/node_modules/@deepseek-ai/dsh/lib/bin.js"
 PROFILE_DIR="$DSH_HOME/profiles/$DSH_PROFILE"
 PURGE_DIR="$PROFILE_DIR/node_modules/dsh-purge-community"
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
 ok=0; bad=0
 pass() { printf '  [ok] %s\n' "$*"; ok=$((ok+1)); }
 fail() { printf '  [!!] %s\n' "$*"; bad=$((bad+1)); }
+
+echo "== 迁移器 =="
+if v="$(git -C "$HERE" describe --tags --always 2>/dev/null)" && [ -n "$v" ]; then
+  pass "版本 $v（工具目录 $HERE）"
+else
+  printf '  [--] 不是 git 检出，无法报告版本（安装包场景正常）\n'
+fi
 
 echo "== 运行时 =="
 node -v >/dev/null 2>&1 && pass "node $(node -v)" || fail "node 不可用"
@@ -56,7 +64,6 @@ else
 fi
 
 echo "== 工作区 =="
-HERE="$(cd "$(dirname "$0")" && pwd -P)"
 if [ -f "$HERE/workspace.sh" ] && [ -f "$HERE/workspace.py" ] && [ -f "$HERE/session-log.mjs" ]; then
   pass "工作区导出/导入工具就位（workspace.sh / workspace.py / session-log.mjs）"
 else
