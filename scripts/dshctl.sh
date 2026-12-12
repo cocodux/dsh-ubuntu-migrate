@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DSH 运维入口：dshctl status|start|stop|restart|logs|token|verify|watchdog
+# DSH 运维入口：dshctl status|start|stop|restart|logs|token|verify|watchdog|ws
 # 环境变量：DSH_HOME / DSH_PREFIX / DSH_PORT / DSH_PUBLIC_URL / DSH_TRUSTED_HOST
 set -uo pipefail
 
@@ -12,6 +12,7 @@ DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-}"
 DSH_TRUSTED_HOST="${DSH_TRUSTED_HOST:-}"
 LAUNCHER="${DSH_LAUNCHER:-$HOME/dsh-ubuntu-migrate/bin/dsh.sh}"
 WATCHDOG="${DSH_WATCHDOG:-$HOME/dsh-watchdog.sh}"
+WS_TOOL="${DSH_WS_TOOL:-$HOME/dsh-ubuntu-migrate/scripts/workspace.sh}"
 
 export DSH_HOME
 export PATH="$DSH_PREFIX/node/bin:$DSH_PREFIX/bin:$PATH"
@@ -57,5 +58,19 @@ case "${1:-status}" in
     ;;
   verify) bash "${DSH_VERIFY:-$HOME/dsh-ubuntu-migrate/scripts/verify.sh}" 2>&1 | tail -20 ;;
   watchdog) tail -n 20 "$DSH_HOME/logs/watchdog.log" 2>/dev/null || echo "无记录" ;;
-  *) echo "用法：dshctl {status|start|stop|restart|logs [n]|token|verify|watchdog}" ;;
+  ws|workspace)
+    shift || true
+    [ -f "$WS_TOOL" ] || WS_TOOL="$(cd "$(dirname "$0")" && pwd -P)/workspace.sh"
+    [ -f "$WS_TOOL" ] || { echo "找不到 $WS_TOOL（设置 DSH_WS_TOOL 或回到仓库目录执行）" >&2; exit 1; }
+    exec bash "$WS_TOOL" "$@"
+    ;;
+  *) cat <<'EOF'
+用法：dshctl {status|start|stop|restart|logs [n]|token|verify|watchdog|ws <子命令>}
+
+  ws list [-v]                     列出工作区
+  ws export [--all|--workspace SEL] [-o DIR] [--with-files] [--with-cache]
+  ws inspect ARCHIVE [--verify]
+  ws import ARCHIVE [--target PATH] [--map OLD=NEW] [--restore-files] [--force]
+EOF
+     ;;
 esac

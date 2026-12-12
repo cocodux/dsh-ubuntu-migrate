@@ -32,6 +32,8 @@
 - **进程自持守护**：`nohup setsid` + cron 看门狗，purge 自重启失败也能 1 分钟内自愈
 - **可选公网反代**：复用机器上已有的 nginx，按 `server_name` 挂 80，不干扰其它站点
 - **重启友好**：上游不可用时返回「正在重启」页（3 秒自动刷新），不再抛 502
+- **工作区搬场**：`scripts/workspace.sh` 导出/导入工作区（会话日志 + 注册表 + 附件，
+  可选项目文件），幂等合并、摘要校验、冲突保护、路径重映射
 - **可回滚**：`scripts/uninstall.sh` 支持 revert 补丁、卸载、可选删数据
 
 ---
@@ -66,6 +68,31 @@ bash install.sh --install-node
 
 1. 浏览器打开上面的 token 地址 → **设置 → 模型** → 填网关与 key（推荐）
 2. `nano ~/dsh-home/.env` 写 `DEEPKEY_API_KEY=...`，然后 `~/dshctl.sh restart`
+
+## 工作区导出 / 导入
+
+会话、附件、工作区登记这些运行时数据 `install.sh` 不碰，但可以单独搬：
+
+```bash
+~/dshctl.sh ws list -v                          # 本机有哪些工作区
+bash scripts/workspace.sh export --all          # 全量打包 → ~/dsh-workspace-exports/
+bash scripts/workspace.sh inspect 包.tar.gz --verify
+~/dshctl.sh stop
+bash scripts/workspace.sh import 包.tar.gz      # 合并进本机 DSH_HOME（先备份注册表）
+~/dshctl.sh start
+```
+
+导出的包里有工作区登记（`storages/workspace.json` 子集）、会话日志
+（`sessions/<projectKey>/session-*`，即全部对话与工具调用记忆）、会话引用的 agent preset、
+附件对象，`--with-files` 还能连项目文件一起带走。导入后每个会话的事件流与源机逐字节一致
+（5000+ 事件实测），且 DSH 能在导入的 home 上直接恢复会话继续跑。
+导入是**幂等**的：会话 id 已存在且内容一致就跳过，冲突会先拦下来不动手，`--force`
+才备份后替换；`--map 旧路径=新路径` 可以把工作区还原到别的目录——这时会逐帧改写会话日志
+头部里的 `cwd`（DSH 会校验它与所在目录一致，不改就会被判 `corrupt session log`）。
+
+细节（projectKey 编码、投影缓存、服务在跑时的覆盖风险）见 [docs/WORKSPACE.md](docs/WORKSPACE.md)。
+
+---
 
 ## 公网访问（可选）
 
@@ -118,11 +145,15 @@ install.sh              一键安装（9 段，支持 --dry-run / --install-node
 bin/dsh.sh              启动器（等价便携版「启动 DSH.bat」）
 scripts/dshctl.sh       运维入口：status|start|stop|restart|logs|token|verify|watchdog
 scripts/watchdog.sh     看门狗（cron 每分钟）
-scripts/verify.sh       验收清单（15 项）
+scripts/verify.sh       验收清单（含工作区一节）
+scripts/workspace.sh    工作区导出/导入入口：list|export|inspect|import
+scripts/workspace.py    实现（tar 打包、注册表合并、sha256 校验）
+scripts/session-log.mjs 会话日志 zstd 帧读写（读头部 cwd / 换路径改写）
 scripts/fix-paths.sh    修 Windows 残留路径
 scripts/nginx-dsh.sh    可选公网反代 + 重启提示页 + 参数持久化
 scripts/uninstall.sh    回滚
 web/restarting.html     重启期间中转页（自动刷新）
+docs/WORKSPACE.md       工作区导出/导入说明
 payload/cordis.patch.yml   profile 补丁层（web 语义）
 ```
 
@@ -150,6 +181,7 @@ node v24.x · pnpm 11.x · dsh 0.2.2-rc.3 · CLI 入口
 prompt-inject.md · profile 补丁层 · 助手预设 · 红队技能数量 · .env 权限
 dsh-purge-community · dsh-qwen-studio · yaml
 dump-config 通过 · purge 在合成树内 · qwen-studio 在合成树内
+工作区工具就位 · 工作区注册表可解析 · 会话目录计数
 ```
 
 ## 环境变量
@@ -166,14 +198,15 @@ dump-config 通过 · purge 在合成树内 · qwen-studio 在合成树内
 
 ## 已知边界
 
-- **不迁移**：`app/`（Windows Electron）、`dsh-runtimes/`（Windows Python/Node）、
-  `node_modules/.pnpm`、`sessions/` `storages/` `attachments/`、`*.dshpurge.bak`
+- **安装不迁移**：`app/`（Windows Electron）、`dsh-runtimes/`（Windows Python/Node）、
+  `node_modules/.pnpm`、`*.dshpurge.bak`；`sessions/` `storages/` `attachments/`
+  属于运行时数据，要用 `scripts/workspace.sh` 按工作区搬（见 [docs/WORKSPACE.md](docs/WORKSPACE.md)）
 - **桌面专属补丁按预期 skip**：pwsh 工具、`hide-console`、Windows ACL 沙箱、win asar handoff
 - **红队工具链**需另跑 `~/.dsh-home/redteam/setup.sh`；部分环境会卡在「收集配置」阶段，
   可 kill 后手工补二进制，`--check` 会给出清单
 - **apt 陷阱**：一次装不存在的包名（如 `wpscan`）会让整条 apt 命令全部回滚
 
-更多见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+更多见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) 与 [docs/WORKSPACE.md](docs/WORKSPACE.md)。
 
 ## 兼容性
 

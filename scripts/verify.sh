@@ -55,6 +55,28 @@ else
   tail -n 15 /tmp/dsh-verify-dump.err | sed 's/^/      /'
 fi
 
+echo "== 工作区 =="
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+if [ -f "$HERE/workspace.sh" ] && [ -f "$HERE/workspace.py" ] && [ -f "$HERE/session-log.mjs" ]; then
+  pass "工作区导出/导入工具就位（workspace.sh / workspace.py / session-log.mjs）"
+else
+  fail "缺少 scripts/workspace.sh、workspace.py 或 session-log.mjs"
+fi
+REG="$DSH_HOME/storages/workspace.json"
+if [ -f "$REG" ]; then
+  ws_info="$(python3 -c '
+import json, sys
+doc = json.loads(open(sys.argv[1], encoding="utf-8").read())
+wss = doc.get("tables", {}).get("workspaces", {})
+print("%d 个工作区 / %d 条登记会话" % (len(wss), sum(len(r.get("sessionIds", [])) for r in wss.values())))
+' "$REG" 2>/dev/null)"
+  if [ -n "$ws_info" ]; then pass "工作区注册表：$ws_info"; else fail "工作区注册表解析失败"; fi
+  sess_dirs="$(find "$DSH_HOME/sessions" -maxdepth 2 -type d -name 'session-*' 2>/dev/null | wc -l)"
+  if [ "$sess_dirs" -gt 0 ]; then pass "会话目录 $sess_dirs 个"; else printf '  [--] sessions/ 里还没有会话\n'; fi
+else
+  printf '  [--] 还没有工作区注册表（启动并建过工作区才有）\n'
+fi
+
 echo "== 端口 =="
 if command -v ss >/dev/null 2>&1; then
   ss -ltnp 2>/dev/null | grep -E ':(3080|3099)\b' | sed 's/^/  /' || printf '  [--] 3080/3099 未监听（服务没起）\n'

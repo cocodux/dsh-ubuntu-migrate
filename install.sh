@@ -230,7 +230,8 @@ if [ "$DRY_RUN" = 0 ]; then
   2) 启动：         ~/dshctl.sh start         （默认 http://127.0.0.1:$DSH_PORT）
   3) 验收：         ~/dshctl.sh verify
   4) 红队工具链：   bash $DSH_HOME/redteam/setup.sh
-  5) 运维：         ~/dshctl.sh {status|restart|logs|token|watchdog}
+  5) 运维：         ~/dshctl.sh {status|restart|logs|token|verify|watchdog}
+  6) 工作区搬场：   ~/dshctl.sh ws list        （导出/导入见 docs/WORKSPACE.md）
 
 公网访问（可选，需已有 nginx）：
   sudo -E DSH_PUBLIC_HOST=你的IP或域名 DSH_PORT=$DSH_PORT bash $HERE/scripts/nginx-dsh.sh

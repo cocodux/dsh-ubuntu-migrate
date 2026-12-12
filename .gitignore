@@ -25,3 +25,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+# python 缓存
+__pycache__/
+*.pyc
