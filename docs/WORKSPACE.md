@@ -13,7 +13,7 @@ DSH 里的「工作区」是三样东西的组合：
 
 | 组成 | 位置 | 说明 |
 |---|---|---|
-| 工作区目录 | 任意路径，如 `/root/Test` | 你的项目文件，默认**不打包**（`--with-files` 才带） |
+| 工作区目录 | 任意路径，如 `/srv/myproj` | 你的项目文件，默认**不打包**（`--with-files` 才带） |
 | 会话日志 | `$DSH_HOME/sessions/<projectKey>/session-<uuid>/` | `session.v4.jsonl.zstd`，projectKey 由目录路径编码而来 |
 | 工作区登记 | `$DSH_HOME/storages/workspace.json` | 路径、标题、会话顺序、归档/置顶标记 |
 | agent preset | `$DSH_HOME/.agent-presets/<name>/` | 会话 header 里记着 preset 名，恢复时要用它组 agent |
@@ -36,7 +36,7 @@ bash scripts/workspace.sh list -v
 # 导出：当前目录对应的工作区 / 指定工作区 / 全部
 bash scripts/workspace.sh export
 bash scripts/workspace.sh export --workspace 46fb        # id 前缀、路径、glob、标题都能匹配
-bash scripts/workspace.sh export --workspace /root/Test -o ~/backup
+bash scripts/workspace.sh export ---workspace /srv/myproj -o ~/backup
 bash scripts/workspace.sh export --all --with-files      # 连项目文件一起打包
 
 # 看归档里有什么，顺便校验每个文件的 sha256
@@ -47,9 +47,9 @@ bash scripts/workspace.sh inspect ~/dsh-workspace-exports/dsh-workspace-all-*.ta
 bash scripts/workspace.sh import dsh-workspace-all-20261212-144304.tar.gz
 ~/dshctl.sh start
 
-# 换路径重放（把 /root/Test 还原到 /srv/projects/Test）
+# 换路径重放（把 /srv/myproj 还原到 /srv/projects/myproj）
 bash scripts/workspace.sh import dsh-workspace-test-*.tar.gz \
-     --map /root/Test=/srv/projects/Test --restore-files
+     --map /srv/myproj=/srv/projects/myproj --restore-files
 ```
 
 `export` 默认输出到 `~/dsh-workspace-exports/`，文件名 `dsh-workspace-<标题>-<时间戳>.tar.gz`。
