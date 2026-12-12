@@ -63,6 +63,20 @@ else
   tail -n 15 /tmp/dsh-verify-dump.err | sed 's/^/      /'
 fi
 
+echo "== 访问 =="
+ACC="$HERE/access.sh"
+if [ -f "$DSH_HOME/access.conf" ] && [ -f "$ACC" ]; then
+  if DSH_HOME="$DSH_HOME" bash "$ACC" doctor >/tmp/dsh-access-doctor.txt 2>&1; then
+    pass "access doctor 通过（$(grep -c '\[ok\]' /tmp/dsh-access-doctor.txt) 项）"
+  else
+    fail "access doctor 未通过，详情：/tmp/dsh-access-doctor.txt"
+  fi
+  BIND="$( . "$DSH_HOME/access.conf" 2>/dev/null; printf '%s:%s' "${DSH_BIND:-127.0.0.1}" "${DSH_PORT:-3080}" )"
+  ss -ltn 2>/dev/null | grep -q "$BIND" && pass "面板监听 $BIND" || fail "面板未监听 $BIND"
+else
+  printf '  [--] 没有 access.conf（默认只监听 127.0.0.1，可用 dshctl access 配置）\n'
+fi
+
 echo "== 工作区 =="
 if [ -f "$HERE/workspace.sh" ] && [ -f "$HERE/workspace.py" ] && [ -f "$HERE/session-log.mjs" ]; then
   pass "工作区导出/导入工具就位（workspace.sh / workspace.py / session-log.mjs）"

@@ -8,6 +8,7 @@ DSH_HOME="${DSH_HOME:-$HOME/dsh-home}"
 [ -f "$DSH_HOME/.dsh-web-env" ] && . "$DSH_HOME/.dsh-web-env"
 DSH_PREFIX="${DSH_PREFIX:-$HOME/.local}"
 DSH_PORT="${DSH_PORT:-3080}"
+DSH_BIND="${DSH_BIND:-127.0.0.1}"
 DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-}"
 DSH_TRUSTED_HOST="${DSH_TRUSTED_HOST:-}"
 LAUNCHER="${DSH_LAUNCHER:-$HOME/dsh-ubuntu-migrate/bin/dsh.sh}"
@@ -18,16 +19,22 @@ export PATH="$DSH_PREFIX/node/bin:$DSH_PREFIX/bin:$PATH"
 exec 9>/tmp/dsh-watchdog.lock
 flock -n 9 || exit 0
 
-ss -ltn 2>/dev/null | grep -q "127.0.0.1:$DSH_PORT" && exit 0
+ss -ltn 2>/dev/null | grep -q "$DSH_BIND:$DSH_PORT" && exit 0
 
 mkdir -p "$DSH_HOME/logs"
+
+# bind 地址还没起来（例如 wg0 未 up）时不要反复拉起失败进程
+if ! ip -o addr show 2>/dev/null | grep -q " $DSH_BIND/"; then
+  echo "[watchdog $(date '+%F %T')] 地址 $DSH_BIND 不存在，跳过本轮" >> "$DSH_HOME/logs/watchdog.log"
+  exit 0
+fi
 if [ ! -f "$LAUNCHER" ]; then
   echo "[watchdog] 找不到启动器 $LAUNCHER" >> "$DSH_HOME/logs/watchdog.log"
   exit 1
 fi
 chmod +x "$LAUNCHER" 2>/dev/null || true
 
-args=(--no-open --host 127.0.0.1 --port "$DSH_PORT")
+args=(--no-open --host "$DSH_BIND" --port "$DSH_PORT")
 [ -n "$DSH_PUBLIC_URL" ] && args+=(--public-url "$DSH_PUBLIC_URL")
 [ -n "$DSH_TRUSTED_HOST" ] && args+=(--trusted-host "$DSH_TRUSTED_HOST")
 

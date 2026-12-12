@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DSH 运维入口：dshctl status|start|stop|restart|logs|token|verify|watchdog|ws
+# DSH 运维入口：dshctl status|start|stop|restart|logs|token|verify|watchdog|ws|access
 # 环境变量：DSH_HOME / DSH_PREFIX / DSH_PORT / DSH_PUBLIC_URL / DSH_TRUSTED_HOST
 set -uo pipefail
 
@@ -8,6 +8,7 @@ DSH_HOME="${DSH_HOME:-$HOME/dsh-home}"
 [ -f "$DSH_HOME/.dsh-web-env" ] && . "$DSH_HOME/.dsh-web-env"
 DSH_PREFIX="${DSH_PREFIX:-$HOME/.local}"
 DSH_PORT="${DSH_PORT:-3080}"
+DSH_BIND="${DSH_BIND:-127.0.0.1}"
 DSH_PUBLIC_URL="${DSH_PUBLIC_URL:-}"
 DSH_TRUSTED_HOST="${DSH_TRUSTED_HOST:-}"
 LAUNCHER="${DSH_LAUNCHER:-$HOME/dsh-ubuntu-migrate/bin/dsh.sh}"
@@ -17,11 +18,11 @@ WS_TOOL="${DSH_WS_TOOL:-$HOME/dsh-ubuntu-migrate/scripts/workspace.sh}"
 export DSH_HOME
 export PATH="$DSH_PREFIX/node/bin:$DSH_PREFIX/bin:$PATH"
 
-running() { ss -ltn 2>/dev/null | grep -q "127.0.0.1:$DSH_PORT"; }
+running() { ss -ltn 2>/dev/null | grep -q "$DSH_BIND:$DSH_PORT"; }
 
 start() {
   if running; then echo "已在运行（端口 $DSH_PORT）"; return 0; fi
-  args=(--no-open --host 127.0.0.1 --port "$DSH_PORT")
+  args=(--no-open --host "$DSH_BIND" --port "$DSH_PORT")
   [ -n "$DSH_PUBLIC_URL" ] && args+=(--public-url "$DSH_PUBLIC_URL")
   [ -n "$DSH_TRUSTED_HOST" ] && args+=(--trusted-host "$DSH_TRUSTED_HOST")
   mkdir -p "$DSH_HOME/logs"
@@ -45,7 +46,7 @@ stop() {
 
 case "${1:-status}" in
   status)
-    running && echo "运行中（127.0.0.1:$DSH_PORT）" || echo "未运行"
+    running && echo "运行中（$DSH_BIND:$DSH_PORT）" || echo "未运行"
     pgrep -af 'dsh/lib/bin.js' | grep -v grep | head -3 || true
     ;;
   start) start ;;
@@ -58,6 +59,13 @@ case "${1:-status}" in
     ;;
   verify) bash "${DSH_VERIFY:-$HOME/dsh-ubuntu-migrate/scripts/verify.sh}" 2>&1 | tail -20 ;;
   watchdog) tail -n 20 "$DSH_HOME/logs/watchdog.log" 2>/dev/null || echo "无记录" ;;
+  access)
+    shift || true
+    ACC="${DSH_ACCESS:-$HOME/dsh-ubuntu-migrate/scripts/access.sh}"
+    [ -f "$ACC" ] || ACC="$(cd "$(dirname "$0")" && pwd -P)/access.sh"
+    [ -f "$ACC" ] || { echo "找不到 access.sh（设置 DSH_ACCESS 或回到仓库目录）" >&2; exit 1; }
+    exec bash "$ACC" "$@"
+    ;;
   ws|workspace)
     shift || true
     [ -f "$WS_TOOL" ] || WS_TOOL="$(cd "$(dirname "$0")" && pwd -P)/workspace.sh"
@@ -67,6 +75,7 @@ case "${1:-status}" in
   *) cat <<'EOF'
 用法：dshctl {status|start|stop|restart|logs [n]|token|verify|watchdog|ws <子命令>}
 
+  access show|apply|doctor|rollback   访问模式（跳板/网关/WG，见 docs/ACCESS.md）
   ws list [-v]                     列出工作区
   ws export [--all|--workspace SEL] [-o DIR] [--with-files] [--with-cache]
   ws inspect ARCHIVE [--verify]

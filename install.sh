@@ -14,6 +14,11 @@
 #   DSH_PROFILE  默认 web
 #   DSH_PORT     默认 3080
 #   DSH_PUBLIC_URL / DSH_TRUSTED_HOST   公网反代时填（如 http://1.2.3.4/ 与 1.2.3.4）
+#
+# 访问模式（可选，装完即可用 dshctl access 调整）：
+#   --access local            只监听 127.0.0.1（默认，最安全）
+#   --access public           公网 80 反代（旧方案，token+cookie）
+#   --access gateway-jump     跳板 + 本机 TLS/口令网关（配 --edge-whitelist 跳板IP）
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -30,19 +35,28 @@ PLUGINS="$HERE/plugins"
 PAYLOAD="$HERE/payload"
 PROFILE_DIR="$DSH_HOME/profiles/$DSH_PROFILE"
 INSTALL_NODE=0
+ACCESS_PROFILE=""
+EDGE_WHITELIST_ARG=""
+BASIC_USER_ARG="admin"
+SKIP_ACCESS=0
 SKIP_PLUGINS=0
 SKIP_DAEMON=0
 DRY_RUN=0
 
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --install-node) INSTALL_NODE=1 ;;
     --skip-plugins) SKIP_PLUGINS=1 ;;
     --skip-daemon)  SKIP_DAEMON=1 ;;
     --dry-run) DRY_RUN=1 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
-    *) echo "未知参数: $arg" >&2; exit 2 ;;
+    --access) ACCESS_PROFILE="$2"; shift ;;
+    --edge-whitelist) EDGE_WHITELIST_ARG="$2"; shift ;;
+    --basic-user) BASIC_USER_ARG="$2"; shift ;;
+    --skip-access) SKIP_ACCESS=1 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    *) echo "未知参数: $1" >&2; exit 2 ;;
   esac
+  shift
 done
 
 say()  { printf '\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -187,6 +201,19 @@ if [ -n "$DSH_PUBLIC_URL" ] || [ -n "$DSH_TRUSTED_HOST" ]; then
     echo "export DSH_PUBLIC_URL='$DSH_PUBLIC_URL'"
     echo "export DSH_TRUSTED_HOST='$DSH_TRUSTED_HOST'"
   } > "$WEBENV" 2>/dev/null && say "已写入 $WEBENV（公网参数）"
+fi
+
+# ── 6.5 访问模式（access.conf + 网关/白名单）────────────────────────────────
+if [ "$DRY_RUN" = 0 ] && [ "$SKIP_ACCESS" = 0 ]; then
+  say "配置访问模式：${ACCESS_PROFILE:-local}"
+  chmod +x "$HERE/scripts/access.sh" 2>/dev/null || true
+  access_args=(apply --profile "${ACCESS_PROFILE:-local}" --basic-user "$BASIC_USER_ARG")
+  if [ -n "$EDGE_WHITELIST_ARG" ]; then
+    access_args+=(--whitelist "$EDGE_WHITELIST_ARG" --public-host "$EDGE_WHITELIST_ARG")
+  fi
+  if ! DSH_HOME="$DSH_HOME" bash "$HERE/scripts/access.sh" "${access_args[@]}"; then
+    warn "访问模式配置失败；稍后可 dshctl access apply 重试"
+  fi
 fi
 
 # ── 7. 重打 purge 补丁 ──────────────────────────────────────────────────────

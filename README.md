@@ -11,7 +11,7 @@
 红队技能、purge 补丁、看门狗、可选公网反代）的迁移器；再给你一套
 `scripts/workspace.sh`，把工作区连同**会话记忆**一起搬到别的机器。
 
-当前版本 **v1.1.2** · [更新记录](CHANGELOG.md)
+当前版本 **v1.2.0** · [更新记录](CHANGELOG.md)
 
 ---
 
@@ -35,6 +35,8 @@
 - **进程自持守护**：`nohup setsid` + cron 看门狗，purge 自重启失败也能 1 分钟内自愈
 - **可选公网反代**：复用机器上已有的 nginx，按 `server_name` 挂 80，不干扰其它站点
 - **重启友好**：上游不可用时返回「正在重启」页（3 秒自动刷新），不再抛 502
+- **访问模式可配**：`scripts/access.sh` 一条命令把面板切成
+  `local / public / gateway / gateway-jump / wg`，自动处理 nginx、TLS、basic auth、iptables 白名单与持久化
 - **工作区搬场**：`scripts/workspace.sh` 导出/导入工作区（会话日志 + 注册表 + 附件，
   可选项目文件），幂等合并、摘要校验、冲突保护、路径重映射
 - **可回滚**：`scripts/uninstall.sh` 支持 revert 补丁、卸载、可选删数据
@@ -97,6 +99,29 @@ bash scripts/workspace.sh import 包.tar.gz      # 合并进本机 DSH_HOME（�
 
 ---
 
+## 访问模式（可选，一条命令）
+
+面板默认只听 `127.0.0.1:3080`。要从外网访问，按场景选一个 profile：
+
+```bash
+# 只本机（默认，最安全）
+dshctl access apply --profile local
+
+# 跳板 VPS + 本机 TLS/口令网关（推荐：面板公网零监听）
+bash scripts/access.sh apply --profile gateway-jump \
+     --whitelist <跳板IP> --public-host <跳板IP> --basic-user admin
+bash scripts/access.sh jump-apply <DSH公网IP> <跳板IP> 443      # 在跳板上跑
+
+# WireGuard 直连
+dshctl access apply --profile wg
+
+dshctl access doctor     # 12 项自检；dshctl access rollback 回滚
+```
+
+细节见 [docs/ACCESS.md](docs/ACCESS.md)。
+
+---
+
 ## 公网访问（可选）
 
 机器上已经有 nginx 占着 80 时：
@@ -151,12 +176,14 @@ scripts/watchdog.sh     看门狗（cron 每分钟）
 scripts/verify.sh       验收清单（含工作区一节）
 scripts/workspace.sh    工作区导出/导入入口：list|export|inspect|import
 scripts/workspace.py    实现（tar 打包、注册表合并、sha256 校验）
+scripts/access.sh       访问模式：apply|show|doctor|rollback|jump-apply
 scripts/session-log.mjs 会话日志 zstd 帧读写（读头部 cwd / 换路径改写）
 scripts/fix-paths.sh    修 Windows 残留路径
 scripts/nginx-dsh.sh    可选公网反代 + 重启提示页 + 参数持久化
 scripts/uninstall.sh    回滚
 web/restarting.html     重启期间中转页（自动刷新）
 docs/WORKSPACE.md       工作区导出/导入说明
+docs/ACCESS.md          访问模式配置手册（跳板/TLS/白名单）
 payload/cordis.patch.yml   profile 补丁层（web 语义）
 ```
 
@@ -196,6 +223,7 @@ dump-config 通过 · purge 在合成树内 · qwen-studio 在合成树内
 | `DSH_VERSION` | `0.2.2-rc.3` | 与便携版一致；purge 声明 compatible |
 | `DSH_PROFILE` | `web` | Linux 上没有 Electron，不能用 `desktop` profile |
 | `DSH_PORT` | `3080` | 本地监听端口 |
+| `DSH_BIND` | `127.0.0.1` | 监听地址；`access.sh` 会写进 `.dsh-web-env` |
 | `DSH_PUBLIC_URL` | 空 | 反代对外根地址，如 `http://1.2.3.4/` |
 | `DSH_TRUSTED_HOST` | 空 | 对外 authority，如 `1.2.3.4` |
 
@@ -223,10 +251,11 @@ dump-config 通过 · purge 在合成树内 · qwen-studio 在合成树内
 
 ## 更新记录
 
-当前版本 **v1.1.2**（完整变更见 [CHANGELOG.md](CHANGELOG.md)，或 `git describe --tags --always`）。
+当前版本 **v1.2.0**（完整变更见 [CHANGELOG.md](CHANGELOG.md)，或 `git describe --tags --always`）。
 
 | 版本 | 日期 | 内容 |
 |---|---|---|
+| **1.2.0** | 2026-12-13 | `access.sh` 访问模式（跳板/网关/WG），固化两台 VPS 实测的 5 个坑 |
 | **1.1.2** | 2026-12-12 | `verify.sh` 开头报告迁移器版本（`git describe`），README/CHANGELOG 同步 |
 | **1.1.1** | 2026-12-12 | 隐私清理：`fix-paths.sh` 去掉硬编码用户名、按 `C:\Users\<任意用户>\.dsh` 模式识别；文档示例路径中性化 |
 | **1.1.0** | 2026-12-12 | 工作区导出 / 导入（会话记忆、工作区登记、附件、agent preset），`dshctl ws`，verify 增加工作区段 |

@@ -7,6 +7,39 @@ DSH `0.2.2-rc.3` + purge `1.7.26` + Node ≥ 24.9。
 
 ---
 
+## [1.2.0] - 2026-12-13
+
+### 新增
+
+- `scripts/access.sh`：访问模式统一入口（`apply | show | doctor | rollback | template | jump-apply`），
+  预设 `local / public / public-tls / gateway / gateway-jump / wg`，配置唯一来源 `$DSH_HOME/access.conf`。
+- `install.sh`：新增 `--access <profile>`、`--edge-whitelist`、`--basic-user`、`--skip-access`，
+  安装即完成访问配置（默认 `local`）。
+- `dshctl access`、`verify.sh` 访问段（调用 doctor + 断言面板监听地址）。
+- `docs/ACCESS.md` 配置手册。
+
+### 修复（两台 VPS 实测暴露）
+
+- **ufw 默认 `deny routed` / `deny incoming`** 吞掉转发与 DNAT 流量 → 改为独立链插到 INPUT/FORWARD 最前，
+  不依赖 ufw 策略；`jump-apply` 同理。
+- **`REDIRECT --to-ports` 指向网卡地址**，与只听 `127.0.0.1` 的 nginx 不匹配，连接被 RST（0.09 s）→
+  改 `DNAT --to-destination 127.0.0.1:<port>`。
+- **`route_localnet` 只设 `all` 不够** → 自动探测默认网卡并同时写入 `all` 与网卡项，落到 `/etc/sysctl.d/`。
+- **Host 头透传跳板地址** → `apply` 自动把 `EDGE_PUBLIC_HOST` 写进 `DSH_PUBLIC_URL` / `DSH_TRUSTED_HOST`。
+- **`Authorization` 透传给后端** → nginx 显式置空。
+- **回环自检被 DROP 误伤** → `DSH_EDGE_IN` 首条 `-i lo -j ACCEPT`。
+- `dshctl` / `watchdog` 的 `127.0.0.1` 硬编码 → 改用 `$DSH_BIND`；watchdog 在 bind 地址不存在时跳过本轮。
+
+### 验收（两台 Vultr 1C/951MB，Ubuntu 22.04）
+
+- `apply` → `doctor` 12 项全绿；重复 `apply` 规则不重复计数。
+- 无口令 401 / 正确口令 200；直连 DSH 443/80/3080 全部不可达；白名单外源被拒。
+- 两台 VPS 重启后：nginx、DNAT、`route_localnet`、ufw、iptables 全部自恢复，链路仍 401/200。
+- `rollback` 后链路立即失效，重新 `apply` 恢复。
+- 性能：经跳板 TTFB 0.95 s vs 直连 0.36 s；5 MB 下载 3.2–3.8 s vs 2.0–2.5 s（多一跳 RTT + TLS）。
+
+---
+
 ## [1.1.2] - 2026-12-12
 
 ### 新增
